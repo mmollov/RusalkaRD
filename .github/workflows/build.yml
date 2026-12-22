@@ -1,0 +1,249 @@
+name: Build RusalkaRD
+
+# Follows the x86_64 Windows job of RustDesk's own flutter-build.yml and bridge.yml.
+# To move to a new RustDesk version: change RUSTDESK_REF, compare the tool versions
+# below with those two files at the same tag, and run the workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number, appended to the RustDesk version (1.5.5-1)"
+        required: true
+        default: "1"
+
+permissions:
+  contents: read
+
+env:
+  RUSTDESK_REF: "1.5.5"
+  RUST_VERSION: "1.75"
+  LLVM_VERSION: "15.0.6"
+  FLUTTER_VERSION: "3.24.5"
+  BRIDGE_FLUTTER_VERSION: "3.22.3"
+  CARGO_EXPAND_VERSION: "1.0.95"
+  FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+
+jobs:
+  bridge:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout RustDesk
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: refs/tags/${{ env.RUSTDESK_REF }}
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Restore bridge files
+        id: cache
+        uses: actions/cache@v4
+        with:
+          key: bridge-${{ env.RUSTDESK_REF }}-${{ env.BRIDGE_FLUTTER_VERSION }}
+          path: |
+            ./src/bridge_generated.rs
+            ./src/bridge_generated.io.rs
+            ./flutter/lib/generated_bridge.dart
+            ./flutter/lib/generated_bridge.freezed.dart
+
+      - name: Install prerequisites
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ca-certificates clang cmake curl gcc git g++ \
+            libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
+
+      - name: Install Rust toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+          components: "rustfmt"
+
+      - name: Install flutter
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.BRIDGE_FLUTTER_VERSION }}
+
+      - name: Generate bridge
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo install cargo-expand --version $CARGO_EXPAND_VERSION --locked
+          cargo install flutter_rust_bridge_codegen --version $FLUTTER_RUST_BRIDGE_VERSION --features "uuid" --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          pushd flutter && flutter pub get --enforce-lockfile && popd
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bridge
+          if-no-files-found: error
+          path: |
+            ./src/bridge_generated.rs
+            ./src/bridge_generated.io.rs
+            ./flutter/lib/generated_bridge.dart
+            ./flutter/lib/generated_bridge.freezed.dart
+
+  windows:
+    needs: bridge
+    runs-on: windows-2022
+    steps:
+      - name: Checkout RustDesk
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: refs/tags/${{ env.RUSTDESK_REF }}
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Checkout RusalkaRD changes
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: rusalkard
+          persist-credentials: false
+
+      - name: Apply RusalkaRD changes
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python3 rusalkard/apply.py .
+
+      # AGPL: the complete modified source is published next to the exe.
+      - name: Pack the modified source
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          tar --exclude=.git -czf "$RUNNER_TEMP/source.tar.gz" .
+          mv "$RUNNER_TEMP/source.tar.gz" "$RUNNER_TEMP/out/RusalkaRD-source.tar.gz"
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge
+          path: ./
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Install flutter
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+
+      - name: Replace engine with rustdesk custom flutter engine
+        run: |
+          flutter doctor -v
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'windows-x64-release.zip: SHA-256 mismatch' }
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+      - name: Patch flutter
+        shell: bash
+        run: |
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Get Flutter packages
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: "rustfmt"
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: Restore built vcpkg packages
+        id: vcpkg
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\vcpkg-archives
+          key: vcpkg-${{ env.RUSTDESK_REF }}-${{ env.VCPKG_COMMIT_ID }}
+          restore-keys: vcpkg-
+
+      - name: Install vcpkg dependencies
+        shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+          VCPKG_BINARY_SOURCES: 'clear;files,C:\vcpkg-archives,readwrite'
+        run: |
+          mkdir -p /c/vcpkg-archives
+          if ! $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/buildtrees" -name "*err.log" -size +0 | while read -r log; do
+              echo "== $log"; tail -n 60 "$log"
+            done
+            exit 1
+          fi
+
+      - name: Save built vcpkg packages
+        if: steps.vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\vcpkg-archives
+          key: vcpkg-${{ env.RUSTDESK_REF }}-${{ env.VCPKG_COMMIT_ID }}
+
+      # The virtual display, printer and privacy-screen drivers of RustDesk are left out:
+      # a support session does not need them, and the exe stays smaller.
+      - name: Build
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+          mv ./rustdesk/rustdesk.exe ./rustdesk/RusalkaRD.exe
+
+      - name: Build self-extracting exe
+        shell: bash
+        run: |
+          sed -i '/dpiAware/d' res/manifest.xml
+          pushd ./libs/portable
+          pip3 install -r requirements.txt
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/RusalkaRD.exe
+          popd
+          mv ./target/release/rustdesk-portable-packer.exe "$RUNNER_TEMP/out/RusalkaRD.exe"
+          cd "$RUNNER_TEMP/out" && sha256sum RusalkaRD.exe | tee RusalkaRD.exe.sha256 && ls -l
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: RusalkaRD
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  release:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: RusalkaRD
+          path: out
+
+      - name: Publish as pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ env.RUSTDESK_REF }}-${{ inputs.build }}
+        run: |
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "RusalkaRD $TAG" \
+            --notes "Based on RustDesk $RUSTDESK_REF. RusalkaRD-source.tar.gz is the complete modified source (AGPL-3.0)."
