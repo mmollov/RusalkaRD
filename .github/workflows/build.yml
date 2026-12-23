@@ -90,6 +90,35 @@ jobs:
             ./flutter/lib/generated_bridge.dart
             ./flutter/lib/generated_bridge.freezed.dart
 
+  # AGPL: the complete modified source is published next to the exe.
+  source:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout RustDesk
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: refs/tags/${{ env.RUSTDESK_REF }}
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Checkout RusalkaRD changes
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: rusalkard
+          persist-credentials: false
+
+      - name: Apply the changes and pack
+        run: |
+          python3 rusalkard/apply.py .
+          tar --exclude=.git -czf "$RUNNER_TEMP/RusalkaRD-source.tar.gz" .
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: RusalkaRD-source
+          path: ${{ runner.temp }}/RusalkaRD-source.tar.gz
+          if-no-files-found: error
+
   windows:
     needs: bridge
     runs-on: windows-2022
@@ -113,14 +142,6 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python3 rusalkard/apply.py .
-
-      # AGPL: the complete modified source is published next to the exe.
-      - name: Pack the modified source
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/out"
-          tar --exclude=.git -czf "$RUNNER_TEMP/source.tar.gz" .
-          mv "$RUNNER_TEMP/source.tar.gz" "$RUNNER_TEMP/out/RusalkaRD-source.tar.gz"
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -219,6 +240,7 @@ jobs:
           pip3 install -r requirements.txt
           python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/RusalkaRD.exe
           popd
+          mkdir -p "$RUNNER_TEMP/out"
           mv ./target/release/rustdesk-portable-packer.exe "$RUNNER_TEMP/out/RusalkaRD.exe"
           cd "$RUNNER_TEMP/out" && sha256sum RusalkaRD.exe | tee RusalkaRD.exe.sha256 && ls -l
 
@@ -229,14 +251,15 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: windows
+    needs: [windows, source]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: RusalkaRD
+          pattern: RusalkaRD*
+          merge-multiple: true
           path: out
 
       - name: Publish as pre-release
