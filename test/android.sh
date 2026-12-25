@@ -26,7 +26,8 @@ tap() { local at; at=$(find_ui "$1"); [ -n "$at" ] || return 1; echo "tap $1 at 
 dialogs() {
   for i in $(seq 1 12); do
     dump
-    if adb shell dumpsys activity activities | grep -m1 topResumedActivity | grep -q com.android.settings; then
+    # The battery question belongs to the system settings too, but has an Allow button.
+    if [ -z "$(find_ui '^Allow$')" ] && adb shell dumpsys activity activities | grep -m1 topResumedActivity | grep -q com.android.settings; then
       shot "$1-system-settings"; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow; adb shell input keyevent BACK; sleep 2; continue
     fi
     [ -n "$(find_ui 'Избор на папка')" ] && { echo "LOG FOLDER QUESTION"; adb shell input keyevent BACK; sleep 2; continue; }
