@@ -1,6 +1,10 @@
 """Turns a RustDesk source tree into RusalkaRD.
 
 Usage: python apply.py <rustdesk source folder>
+       python apply.py --view-only <folder the changes were already applied to>
+
+--view-only makes the Android app without the accessibility service: the screen can be seen
+but not controlled. Play Protect blocks downloaded apps that declare that service.
 
 Every edit must match exactly once. When a new RustDesk version moves the code,
 the build stops here instead of shipping a client without a restriction.
@@ -15,7 +19,7 @@ ANDROID_ID = "eu.rusalkatech.rd"
 SOURCE_URL = "https://github.com/mmollov/RusalkaRD"
 
 here = Path(__file__).resolve().parent
-src = Path(sys.argv[1]).resolve()
+src = Path(sys.argv[-1]).resolve()
 
 
 def edit(path, *pairs):
@@ -33,6 +37,43 @@ def edit(path, *pairs):
     file.write_bytes(text.encode("utf-8"))
     print("patched", path)
 
+
+if "--view-only" in sys.argv:
+    edit(
+        "flutter/android/app/src/main/AndroidManifest.xml",
+        (
+            f"""        <service
+            android:name=".InputService"
+            android:enabled="true"
+            android:exported="false"
+            android:label="{APP_NAME} Input"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+""",
+            "",
+        ),
+    )
+    edit(
+        "flutter/lib/mobile/pages/server_page.dart",
+        (
+            """          PermissionRow(
+            translate("Input Control"),
+            serverModel.inputOk,
+            serverModel.toggleInput,
+          ),
+""",
+            "",
+        ),
+    )
+    sys.exit()
 
 # Settings: every process (UI, server, connection manager) goes through load_custom_client().
 edit(
@@ -142,7 +183,9 @@ edit(
 edit(
     "src/flutter_ffi.rs",
     (
-        """        if let Ok(custom_client_config) = env.get_string(&custom_client_config) {
+        """        #[cfg(not(debug_assertions))]
+        crate::platform::android_log::initialize();
+        if let Ok(custom_client_config) = env.get_string(&custom_client_config) {
             if !custom_client_config.is_empty() {
                 let custom_client_config: String = custom_client_config.into();
                 crate::read_custom_client(&custom_client_config);
@@ -152,6 +195,8 @@ edit(
 """,
         """        let _ = custom_client_config;
         crate::load_custom_client();
+        #[cfg(not(debug_assertions))]
+        crate::platform::android_log::initialize();
         std::thread::spawn(move || start_server(true));
 """,
     ),

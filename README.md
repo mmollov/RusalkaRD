@@ -11,6 +11,7 @@ A remote support client based on RustDesk. Not an official RustDesk product.
 - без инсталация, без парола за постоянен достъп / no installation, no permanent password
 - вграден сървър `rd.rusalkatech.eu` / built-in server
 - за Android: Windows настройките важат и когато услугата тръгне при рестарт; без `rustdesk://` връзки; собствен подпис / Android: the same restrictions, also when started at boot; no `rustdesk://` links; own signature
+- `RusalkaRD-view-*.apk`: само гледане, без услугата за достъпност, която Play Protect блокира при сваляне / view only, without the accessibility service that Play Protect blocks
 - име, икона и лого / name, icon and logo
 - без драйверите за виртуален екран, принтер и скриване на екрана / virtual display, printer and privacy screen drivers left out
 
