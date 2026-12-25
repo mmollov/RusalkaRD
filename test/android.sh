@@ -33,7 +33,7 @@ dialogs() {
     if [ -n "$(find_ui 'single app')" ]; then
       shot "$1-capture"; tap 'single app'; dump; tap 'entire screen'; dump; shot "$1-capture-entire"; tap '^(Start now|Start)$'; continue
     fi
-    if [ -n "$(find_ui 'Съгласен съм|^Allow$|^OK$|^Start now$|^Start$|^ОК$')" ]; then
+    if [ -n "$(find_ui 'Съгласен съм|^Добре$|^Allow$|^OK$|^Start now$|^Start$|^ОК$')" ]; then
       shot "$1-dialog"
       tap 'Съгласен съм' || tap '^Allow$' || tap '^(OK|ОК|Добре)$' || tap '^(Start now|Start)$'; continue
     fi
