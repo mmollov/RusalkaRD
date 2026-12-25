@@ -16,7 +16,7 @@ import re, sys, xml.etree.ElementTree as E
 try: root = E.parse(sys.argv[2]).getroot()
 except Exception: sys.exit()
 for n in root.iter("node"):
-    if re.search(sys.argv[1], n.get("text", "") + "\n" + n.get("content-desc", ""), re.M):
+    if re.search(sys.argv[1], n.get("text", "") + "\n" + n.get("content-desc", ""), re.M | re.I):
         a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
         print((a + c) // 2, (b + d) // 2); break
 PY
@@ -30,6 +30,9 @@ dialogs() {
       shot "$1-system-settings"; adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow; adb shell input keyevent BACK; sleep 2; continue
     fi
     [ -n "$(find_ui 'Избор на папка')" ] && { echo "LOG FOLDER QUESTION"; adb shell input keyevent BACK; sleep 2; continue; }
+    if [ -n "$(find_ui 'single app')" ]; then
+      shot "$1-capture"; tap 'single app'; dump; tap 'entire screen'; dump; shot "$1-capture-entire"; tap '^(Start now|Start)$'; continue
+    fi
     if [ -n "$(find_ui 'Съгласен съм|^Allow$|^OK$|^Start now$|^Start$|^ОК$')" ]; then
       shot "$1-dialog"
       tap 'Съгласен съм' || tap '^Allow$' || tap '^(OK|ОК)$' || tap '^(Start now|Start)$'; continue
