@@ -34,9 +34,9 @@ dialogs() {
     if [ -n "$(find_ui 'single app')" ]; then
       shot "$1-capture"; tap 'single app'; dump; tap 'entire screen'; dump; shot "$1-capture-entire"; tap '^(Start now|Start)$'; continue
     fi
-    if [ -n "$(find_ui 'Съгласен съм|^Добре$|^Allow$|^OK$|^Start now$|^Start$|^ОК$')" ]; then
+    if [ -n "$(find_ui 'Съгласен съм|^I agree|^Добре$|^Allow$|^OK$|^Start now$|^Start$|^ОК$')" ]; then
       shot "$1-dialog"
-      tap 'Съгласен съм' || tap '^Allow$' || tap '^(OK|ОК|Добре)$' || tap '^(Start now|Start)$'; continue
+      tap 'Съгласен съм|^I agree' || tap '^Allow$' || tap '^(OK|ОК|Добре)$' || tap '^(Start now|Start)$'; continue
     fi
     break
   done
@@ -56,10 +56,10 @@ adb install "$APK" || exit 1
 adb shell cmd locale set-app-locales $PKG --locales bg-BG
 adb shell am start -W -n $PKG/com.carriez.flutter_hbb.MainActivity
 sleep 6; shot start
-tap 'Стартирай услуга'
+dump; tap 'Стартирай услуга|^Start service'
 dialogs first
 sleep 6; shot running; state running
-tap 'Настройки'; sleep 1; shot settings
+dump; tap 'Настройки|^Settings'; sleep 1; shot settings
 adb shell input swipe 500 1800 500 700 600; sleep 1; dump
 tap 'Стартирайте при зареждане|^Start on boot'; dialogs boot; shot settings-boot
 adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
