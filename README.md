@@ -10,6 +10,7 @@ A remote support client based on RustDesk. Not an official RustDesk product.
 - само входящи връзки, винаги с приемане от човека пред компютъра / incoming connections only, always accepted by the user
 - без инсталация, без парола за постоянен достъп / no installation, no permanent password
 - вграден сървър `rd.rusalkatech.eu` / built-in server
+- за Android: Windows настройките важат и когато услугата тръгне при рестарт; без `rustdesk://` връзки; собствен подпис / Android: the same restrictions, also when started at boot; no `rustdesk://` links; own signature
 - име, икона и лого / name, icon and logo
 - без драйверите за виртуален екран, принтер и скриване на екрана / virtual display, printer and privacy screen drivers left out
 
@@ -20,7 +21,7 @@ A remote support client based on RustDesk. Not an official RustDesk product.
 ## Нова версия
 
 1. Смени `RUSTDESK_REF` в `build.yml` и сравни версиите на инструментите с `flutter-build.yml` и `bridge.yml` на RustDesk за същия таг.
-2. Actions → Build RusalkaRD → Run workflow.
+2. Actions → Build RusalkaRD → Run workflow (`platform`: all, windows или android).
 
 Ако RustDesk е преместил променян код, `apply.py` спира компилацията с името на файла.
 

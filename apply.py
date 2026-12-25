@@ -11,6 +11,7 @@ from pathlib import Path
 
 APP_NAME = "RusalkaRD"
 SERVER = "rd.rusalkatech.eu"
+ANDROID_ID = "eu.rusalkatech.rd"
 SOURCE_URL = "https://github.com/mmollov/RusalkaRD"
 
 here = Path(__file__).resolve().parent
@@ -76,6 +77,10 @@ fn apply_rusalka_settings() {{
     ] {{
         builtin.insert(k.to_owned(), "Y".to_owned());
     }}
+    #[cfg(target_os = "android")]
+    for k in [keys::OPTION_HIDE_SECURITY_SETTINGS, keys::OPTION_HIDE_PROXY_SETTINGS] {{
+        builtin.insert(k.to_owned(), "Y".to_owned());
+    }}
 }}
 
 pub fn load_custom_client() {{
@@ -95,12 +100,20 @@ edit(
         '("desk_tip", "Вашата работна среда не може да бъде достъпена с този потребителски код и парола.")',
         '("desk_tip", "Продиктувайте ни този номер и натиснете „Приеми“, когато се свържем. Приемайте само ако вие сте ни се обадили.")',
     ),
+    (
+        '("android_start_service_tip", "Докоснете [Start service] или позволете [Screen Capture], за да започне услугата по споделяне на екрана.")',
+        '("android_start_service_tip", "Натиснете бутона и разрешете споделянето на екрана. Правете го само ако вие сте ни се обадили.")',
+    ),
 )
 edit(
     "src/lang/en.rs",
     (
         '("desk_tip", "Your desktop can be accessed with this ID and password.")',
         '("desk_tip", "Tell us this ID and press Accept when we connect. Accept only if you called us.")',
+    ),
+    (
+        '("android_start_service_tip", "Tap [Start service] or enable [Screen capture] permission to start the screen sharing service.")',
+        '("android_start_service_tip", "Tap the button and allow screen sharing. Do it only if you called us.")',
     ),
 )
 
@@ -124,6 +137,128 @@ edit(
     ('FileDescription = "RustDesk Remote Desktop"', f'FileDescription = "{APP_NAME} (based on RustDesk)"'),
 )
 
+# Android: when the service starts at boot there is no Flutter side, so RustDesk applies no
+# custom client settings and would use its public servers and a password. Always apply ours.
+edit(
+    "src/flutter_ffi.rs",
+    (
+        """        if let Ok(custom_client_config) = env.get_string(&custom_client_config) {
+            if !custom_client_config.is_empty() {
+                let custom_client_config: String = custom_client_config.into();
+                crate::read_custom_client(&custom_client_config);
+            }
+        }
+        std::thread::spawn(move || start_server(true));
+""",
+        """        let _ = custom_client_config;
+        crate::load_custom_client();
+        std::thread::spawn(move || start_server(true));
+""",
+    ),
+)
+
+ANDROID = "flutter/android/app/"
+KOTLIN = ANDROID + "src/main/kotlin/com/carriez/flutter_hbb/"
+edit(
+    ANDROID + "build.gradle",
+    ('applicationId "com.carriez.flutter_hbb"', f'applicationId "{ANDROID_ID}"'),
+)
+edit(
+    ANDROID + "src/main/AndroidManifest.xml",
+    ('android:label="RustDesk"', f'android:label="{APP_NAME}"'),
+    ('android:label="RustDesk Input"', f'android:label="{APP_NAME} Input"'),
+    # rustdesk:// links start outgoing connections; they stay with the official app.
+    (
+        """
+            <!-- Intent for deep linking-->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rustdesk" />
+            </intent-filter>
+""",
+        "",
+    ),
+)
+edit(
+    ANDROID + "src/main/res/values/strings.xml",
+    ('<string name="app_name">RustDesk</string>', f'<string name="app_name">{APP_NAME}</string>'),
+    ("when RustDesk screen sharing is established", f"when {APP_NAME} screen sharing is established"),
+    ("Keeps the RustDesk remote desktop host", f"Keeps the {APP_NAME} remote desktop host"),
+)
+edit(KOTLIN + "BootReceiver.kt", ('"RustDesk is Open"', f'"{APP_NAME} is Open"'))
+edit(
+    KOTLIN + "MainService.kt",
+    ('DEFAULT_NOTIFY_TITLE = "RustDesk"', f'DEFAULT_NOTIFY_TITLE = "{APP_NAME}"'),
+    ('channelId = "RustDesk"', f'channelId = "{APP_NAME}"'),
+    ('channelName = "RustDesk Service"', f'channelName = "{APP_NAME}"'),
+    ('description = "RustDesk Service Channel"', f'description = "{APP_NAME}"'),
+)
+
+# The app opens on the ID, not on the empty chat. The chat button on a connection opens page 1.
+edit(
+    "flutter/lib/mobile/pages/home_page.dart",
+    (
+        """      _chatPageTabIndex = _pages.length;
+      _pages.addAll([ChatPage(type: ChatPageType.mobileMain), ServerPage()]);
+""",
+        """      _pages.addAll([ServerPage(), ChatPage(type: ChatPageType.mobileMain)]);
+      _chatPageTabIndex = _pages.length - 1;
+""",
+    ),
+)
+# No password, so no empty password field; what to do with the ID instead.
+edit(
+    "flutter/lib/mobile/pages/server_page.dart",
+    (
+        """            // Password
+            Row(children: [
+""",
+        """            if (!showOneTime)
+              Text(translate('desk_tip')).marginOnly(left: 39, bottom: 15),
+            // Password
+            if (showOneTime) Row(children: [
+""",
+    ),
+    (
+        """            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(
+                !showOneTime ? '-' : model.serverPasswd.value.text,
+""",
+        """            if (showOneTime)
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(
+                !showOneTime ? '-' : model.serverPasswd.value.text,
+""",
+    ),
+)
+# The security settings are hidden, but start on boot and battery optimization stay reachable.
+edit(
+    "flutter/lib/mobile/pages/settings_page.dart",
+    (
+        """            !outgoingOnly &&
+            !hideSecuritySettings)
+          SettingsSection(
+            title: Text(translate("Enhancements")),
+""",
+        """            !outgoingOnly)
+          SettingsSection(
+            title: Text(translate("Enhancements")),
+""",
+    ),
+    (
+        """          if (isAndroid && !bind.isOutgoingOnly())
+            SettingsTile(
+                title: Text(translate('Deploy')),
+""",
+        """          if (!bind.isCustomClient())
+            SettingsTile(
+                title: Text(translate('Deploy')),
+""",
+    ),
+)
+
 for name, target in [
     ("icon.ico", "res/icon.ico"),
     ("icon.ico", "res/tray-icon.ico"),
@@ -136,3 +271,6 @@ for name, target in [
 ]:
     shutil.copyfile(here / "assets" / name, src / target)
     print("copied", target)
+
+shutil.copytree(here / "assets" / "android", src / ANDROID / "src/main/res", dirs_exist_ok=True)
+print("copied Android icons")
