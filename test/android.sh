@@ -35,7 +35,7 @@ dialogs() {
     fi
     if [ -n "$(find_ui 'Съгласен съм|^Allow$|^OK$|^Start now$|^Start$|^ОК$')" ]; then
       shot "$1-dialog"
-      tap 'Съгласен съм' || tap '^Allow$' || tap '^(OK|ОК)$' || tap '^(Start now|Start)$'; continue
+      tap 'Съгласен съм' || tap '^Allow$' || tap '^(OK|ОК|Добре)$' || tap '^(Start now|Start)$'; continue
     fi
     break
   done
