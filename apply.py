@@ -233,6 +233,12 @@ edit(
 """,
     ),
 )
+# Logs stay in the app's own folder; without this the first start asks to choose Android/media.
+edit(
+    "flutter/lib/models/server_model.dart",
+    ("          await AndroidDocuments.requireLogFolder();\n", ""),
+    ("import '../utils/android_documents.dart';\n", ""),
+)
 # The security settings are hidden, but start on boot and battery optimization stay reachable.
 edit(
     "flutter/lib/mobile/pages/settings_page.dart",
